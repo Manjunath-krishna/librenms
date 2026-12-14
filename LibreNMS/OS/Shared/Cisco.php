@@ -43,9 +43,11 @@ use App\Models\PortsNac;
 use App\Models\PortVlan;
 use App\Models\Processor;
 use App\Models\Qos;
+use App\Models\RadiusServer;
 use App\Models\Sensor;
 use App\Models\Sla;
 use App\Models\Storage;
+use App\Models\SubscriberCount;
 use App\Models\Transceiver;
 use App\Models\Vlan;
 use App\Models\Vrf;
@@ -54,15 +56,18 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
 use LibreNMS\Discovery\DiscoversSensors;
 use LibreNMS\Enum\SensorType;
+use LibreNMS\Exceptions\SnmpException;
 use LibreNMS\Interfaces\Discovery\BgpAddressFamilyDiscovery;
 use LibreNMS\Interfaces\Discovery\MacAccountingDiscovery;
 use LibreNMS\Interfaces\Discovery\MempoolsDiscovery;
 use LibreNMS\Interfaces\Discovery\OSDiscovery;
 use LibreNMS\Interfaces\Discovery\ProcessorDiscovery;
 use LibreNMS\Interfaces\Discovery\QosDiscovery;
+use LibreNMS\Interfaces\Discovery\RadiusServerDiscovery;
 use LibreNMS\Interfaces\Discovery\SlaDiscovery;
 use LibreNMS\Interfaces\Discovery\StorageDiscovery;
 use LibreNMS\Interfaces\Discovery\StpInstanceDiscovery;
+use LibreNMS\Interfaces\Discovery\SubscriberDiscovery;
 use LibreNMS\Interfaces\Discovery\TransceiverDiscovery;
 use LibreNMS\Interfaces\Discovery\VlanDiscovery;
 use LibreNMS\Interfaces\Discovery\VlanPortDiscovery;
@@ -73,6 +78,7 @@ use LibreNMS\Interfaces\Polling\SlaPolling;
 use LibreNMS\OS;
 use LibreNMS\OS\Traits\CiscoCdpMib;
 use LibreNMS\OS\Traits\CiscoEntitySensorMib;
+use LibreNMS\OS\Traits\RadiusAuthClientMib;
 use LibreNMS\OS\Traits\YamlOSDiscovery;
 use LibreNMS\RRD\RrdDefinition;
 use LibreNMS\Util\Bgp;
@@ -84,6 +90,8 @@ use SnmpQuery;
 
 class Cisco extends OS implements
     BgpAddressFamilyDiscovery,
+    RadiusServerDiscovery,
+    SubscriberDiscovery,
     OSDiscovery,
     SlaDiscovery,
     StpInstanceDiscovery,
@@ -100,6 +108,7 @@ class Cisco extends OS implements
     VlanDiscovery,
     VlanPortDiscovery
 {
+    use RadiusAuthClientMib;
     use CiscoCdpMib;
     use CiscoEntitySensorMib;
     use YamlOSDiscovery {
@@ -1776,5 +1785,130 @@ class Cisco extends OS implements
                 ['value' => 6, 'generic' => 2, 'descr' => 'notFunctioning'],
             ],
         };
+    }
+
+    /**
+     * CISCO-SUBSCRIBER-SESSION-MIB SubSessionType to SubscriberCount::SESSION_TYPES
+     */
+    private const array SUBSCRIBER_SESSION_TYPES = [
+        1 => 'total',
+        2 => 'other',
+        3 => 'ppp',
+        4 => 'pppoe',
+        5 => 'l2tp',
+        6 => 'other',
+        7 => 'ipoe',
+        8 => 'ipoe',
+        9 => 'ipoe',
+        10 => 'ipoe',
+        11 => 'ipoe',
+        12 => 'ipoe',
+        13 => 'ipoe',
+    ];
+
+    /**
+     * Aggregated subscriber sessions from CISCO-SUBSCRIBER-SESSION-MIB, a single walk.
+     *
+     * @return Collection<int, SubscriberCount>|null
+     */
+    public function discoverSubscribers(): ?Collection
+    {
+        try {
+            $response = SnmpQuery::numericIndex()->walk('CISCO-SUBSCRIBER-SESSION-MIB::csubAggStatsUpSessions')->throwIfConnectionError();
+        } catch (SnmpException) {
+            return null;
+        }
+
+        if (! $response->isValid()) {
+            return new Collection; // not a BNG
+        }
+
+        $table = $response->table(3);
+        $counts = new Collection;
+        $count = fn (?int $portId, int|string $sessionType, array $data) => $counts->push(new SubscriberCount([
+            'port_id' => $portId,
+            'session_type' => self::SUBSCRIBER_SESSION_TYPES[$sessionType] ?? 'other',
+            'sessions' => (int) $data['CISCO-SUBSCRIBER-SESSION-MIB::csubAggStatsUpSessions'],
+        ]));
+
+        // the device counts are the sum of the outermost nodes (chassis, line card or route processor),
+        // a node inside another reported node (a cpu on a line card) is already counted in it
+        $nodes = $table[1] ?? [];
+        $parents = $this->getDevice()->entityPhysical()->pluck('entPhysicalContainedIn', 'entPhysicalIndex');
+        foreach ($nodes as $entPhysicalIndex => $types) {
+            for ($parent = $parents->get($entPhysicalIndex), $depth = 0; $parent && $depth < 20; $parent = $parents->get($parent), $depth++) {
+                if (isset($nodes[$parent])) {
+                    continue 2;
+                }
+            }
+
+            foreach ($types as $sessionType => $data) {
+                $count(null, $sessionType, $data);
+            }
+        }
+
+        foreach ($table[2] ?? [] as $ifIndex => $types) {
+            $portId = PortCache::getIdFromIfIndex($ifIndex, $this->getDevice());
+            if ($portId === null) {
+                continue;
+            }
+
+            foreach ($types as $sessionType => $data) {
+                $count($portId, $sessionType, $data);
+            }
+        }
+
+        return $counts;
+    }
+
+    /**
+     * RADIUS servers from RADIUS-AUTH-CLIENT-MIB, with their state from CISCO-AAA-SERVER-MIB.
+     * IOS-XE only has CISCO-AAA-SERVER-MIB, which does not split responses into accepts and rejects.
+     *
+     * @return Collection<int, RadiusServer>|null
+     */
+    public function discoverRadiusServers(): ?Collection
+    {
+        $servers = $this->discoverRadiusAuthClientServers();
+        if ($servers === null) {
+            return null;
+        }
+
+        try {
+            $cisco = SnmpQuery::numericIndex()->walk([
+                'CISCO-AAA-SERVER-MIB::casConfigTable',
+                'CISCO-AAA-SERVER-MIB::casStatisticsTable',
+            ])->throwIfConnectionError()->table(2)[2] ?? []; // casProtocol radius(2)
+        } catch (SnmpException) {
+            return null; // keep the servers and their state
+        }
+
+        foreach ($cisco as $row) {
+            if (empty($row['CISCO-AAA-SERVER-MIB::casAddress'])) {
+                continue;
+            }
+
+            $port = (int) ($row['CISCO-AAA-SERVER-MIB::casAuthenPort'] ?? 0);
+            $server = $servers->first(fn (RadiusServer $server) => $server->address == $row['CISCO-AAA-SERVER-MIB::casAddress'] && $server->port == $port);
+            if ($server === null) {
+                $server = new RadiusServer([
+                    'address' => $row['CISCO-AAA-SERVER-MIB::casAddress'],
+                    'port' => $port,
+                    'requests' => $row['CISCO-AAA-SERVER-MIB::casAuthenRequests'] ?? null,
+                    'timeouts' => $row['CISCO-AAA-SERVER-MIB::casAuthenRequestTimeouts'] ?? null,
+                    'round_trip_time' => isset($row['CISCO-AAA-SERVER-MIB::casAuthenResponseTime']) ? (int) $row['CISCO-AAA-SERVER-MIB::casAuthenResponseTime'] * 10 : null,
+                ]);
+                $servers->push($server);
+            }
+
+            $server->state = match ($row['CISCO-AAA-SERVER-MIB::casState'] ?? null) {
+                '1', 'up' => 'up',
+                '2', 'dead' => 'dead',
+                default => null,
+            };
+            $server->dead_count = $row['CISCO-AAA-SERVER-MIB::casDeadCount'] ?? null;
+        }
+
+        return $servers;
     }
 }

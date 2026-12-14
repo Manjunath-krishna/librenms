@@ -333,7 +333,7 @@ Route::middleware(['auth'])->group(function (): void {
         Route::delete('', [DeviceController::class, 'destroy'])->name('destroy');
 
         Route::get('', [DeviceController::class, 'index'])->whereNumber('device')->name('overview');
-        foreach (['accesspoints', 'capture', 'config', 'inventory', 'latency', 'mef', 'munin', 'nac', 'notes', 'printer', 'processes', 'services', 'tnmsne', 'vlans', 'vm', 'vulnerabilities'] as $tab) {
+        foreach (['accesspoints', 'capture', 'config', 'inventory', 'latency', 'mef', 'munin', 'nac', 'notes', 'printer', 'processes', 'services', 'subscribers', 'tnmsne', 'vlans', 'vm', 'vulnerabilities'] as $tab) {
             Route::get($tab, [DeviceController::class, 'index'])
                 ->whereNumber('device')->defaults('tab', $tab)->name($tab);
         }
