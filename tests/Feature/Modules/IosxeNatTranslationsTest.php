@@ -20,6 +20,9 @@ final class IosxeNatTranslationsTest extends DBTestCase
 {
     use DatabaseTransactions;
 
+    /**
+     * @return array<string, array{?string, ?string, ?int}>
+     */
     public static function bindingCounts(): array
     {
         return [
