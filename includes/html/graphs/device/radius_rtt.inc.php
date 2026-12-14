@@ -2,6 +2,10 @@
 
 use App\Models\RadiusServer;
 
+if (! isset($device['device_id'], $device['hostname'])) {
+    return;
+}
+
 // RADIUS response time per server
 $rrd_list = [];
 foreach (RadiusServer::where('device_id', $device['device_id'])->get() as $server) {

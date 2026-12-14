@@ -2,6 +2,10 @@
 
 use App\Models\RadiusServer;
 
+if (! isset($device['device_id'], $device['hostname'])) {
+    return;
+}
+
 // RADIUS responses per minute of a server (vars id), or of all servers of the device
 $serverId = $vars['id'] ?? null;
 $servers = RadiusServer::where('device_id', $device['device_id'])
