@@ -38,6 +38,7 @@ use LibreNMS\DB\SyncsModels;
 use LibreNMS\Discovery\DiscoversSensors;
 use LibreNMS\Enum\SensorType;
 use LibreNMS\Exceptions\SnmpException;
+use LibreNMS\Interfaces\Data\DataStorageInterface;
 use LibreNMS\Interfaces\Discovery\IsIsDiscovery;
 use LibreNMS\Interfaces\Discovery\PoeDiscovery;
 use LibreNMS\Interfaces\Discovery\Sensors\WirelessCellDiscovery;
@@ -53,6 +54,7 @@ use LibreNMS\Interfaces\Polling\PortSecurityPolling;
 use LibreNMS\OS\Traits\CiscoCellular;
 use LibreNMS\OS\Traits\CiscoPortSecurity;
 use LibreNMS\OS\Traits\CiscoPowerEthernet;
+use LibreNMS\RRD\RrdDefinition;
 use LibreNMS\Util\IP;
 use SnmpQuery;
 
@@ -85,6 +87,24 @@ class Iosxe extends Ciscowlc implements
         'l2IntermediateSystem' => 'L2',
         'l1L2IntermediateSystem' => 'L1L2',
     ];
+
+    public function pollOS(DataStorageInterface $datastore): void
+    {
+        parent::pollOS($datastore);
+
+        $addressOid = 'NAT-MIB::natAddrBindNumberOfEntries.0';
+        $addressPortOid = 'NAT-MIB::natAddrPortBindNumberOfEntries.0';
+        $response = SnmpQuery::get([$addressOid, $addressPortOid]);
+        $addressBindings = $response->value($addressOid);
+        $addressPortBindings = $response->value($addressPortOid);
+
+        if (ctype_digit($addressBindings) && ctype_digit($addressPortBindings)) {
+            $datastore->put($this->getDeviceArray(), 'nat_translations', [
+                'rrd_def' => RrdDefinition::make()->addDataset('active', 'GAUGE', 0),
+            ], ['active' => (int) $addressBindings + (int) $addressPortBindings]);
+            $this->enableGraph('nat_translations');
+        }
+    }
 
     /**
      * @return Collection<int, SubscriberCount>|null

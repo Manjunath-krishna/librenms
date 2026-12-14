@@ -54,6 +54,7 @@ class SubscribersTabTest extends TestCase
             ->assertSee('Bundle-Ether101.209159')
             ->assertSee('IPoE handover')
             ->assertSee('device_subscribers', false)
+            ->assertDontSee('device_nat_translations', false)
             ->assertSee('<tr class="danger">', false);
     }
 
@@ -82,6 +83,7 @@ class SubscribersTabTest extends TestCase
             ['address' => '192.0.2.21', 'port' => 1812, 'state' => 'dead', 'dead_count' => 290, 'requests' => 200, 'timeouts' => 194, 'round_trip_time' => 840],
         ]);
         $device->graphs()->create(['graph' => 'vpdn_sessions_l2tp']);
+        $device->graphs()->create(['graph' => 'nat_translations']);
 
         $this->actingAs($this->admin())
             ->get(route('device.subscribers', ['device' => $device]))
@@ -96,6 +98,7 @@ class SubscribersTabTest extends TestCase
             ->assertSee('device_radius_auth', false)
             ->assertSee('VPDN (L2TP)')
             ->assertSee('device_vpdn_sessions_l2tp', false)
+            ->assertSee('device_nat_translations', false)
             ->assertDontSee('Subscribers per interface');
     }
 

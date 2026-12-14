@@ -14,6 +14,12 @@
         <x-graph-row :device="$device" type="device_subscribers" columns="responsive" legend="yes" />
     </x-panel>
 
+    @if($data['has_nat_translations'])
+        <x-panel :title="__('graph.device.nat_translations.active')">
+            <x-graph-row :device="$device" type="device_nat_translations" columns="responsive" legend="yes" />
+        </x-panel>
+    @endif
+
     @if($data['radius_servers']->isNotEmpty())
         <x-panel title="{{ __('Authentication (RADIUS)') }}">
             <x-slot:table>

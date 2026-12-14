@@ -168,6 +168,11 @@ return [
             'latency' => 'Latency',
             'loss_axis' => 'Loss %',
         ],
+        'nat_translations' => [
+            'title' => ':device :: Active NAT translations',
+            'active' => 'Active NAT translations',
+            'translations' => 'Translations',
+        ],
         'netstat_icmp' => [
             'title' => ':device :: ICMP NetStats',
             'in_msgs' => 'In Msgs',

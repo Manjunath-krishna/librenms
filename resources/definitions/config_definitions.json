@@ -3543,6 +3543,14 @@
             },
             "type": "graph"
         },
+        "graph_types.device.nat_translations": {
+            "default": {
+                "section": "firewall",
+                "order": 0,
+                "descr": "Active NAT translations"
+            },
+            "type": "graph"
+        },
         "graph_types.device.netscaler_tcp_bits": {
             "default": {
                 "section": "load balancer",

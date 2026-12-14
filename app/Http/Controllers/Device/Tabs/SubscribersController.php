@@ -106,6 +106,7 @@ class SubscribersController implements DeviceTab
                 ->intersect((clone $portCounts)->distinct()->pluck('session_type'))->values(),
             'type_names' => SubscriberCount::SESSION_TYPES,
             'radius_servers' => $device->radiusServers()->orderBy('address')->orderBy('port')->get(),
+            'has_nat_translations' => $device->graphs()->where('graph', 'nat_translations')->exists(),
             // graphs of the cisco-vpdn module (L2TP tunnels and sessions)
             'vpdn_graphs' => $device->graphs()->whereRaw("graph LIKE ? ESCAPE '!'", ['vpdn!_%'])->orderBy('graph')->pluck('graph'),
         ];
