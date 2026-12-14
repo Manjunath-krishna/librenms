@@ -2,6 +2,7 @@
 
 namespace LibreNMS\Tests\Feature\Http;
 
+use App\Facades\Rrd;
 use App\Models\Device;
 use App\Models\Port;
 use App\Models\SubscriberCount;
@@ -54,6 +55,22 @@ class SubscribersTabTest extends TestCase
             ->assertSee('IPoE handover')
             ->assertSee('device_subscribers', false)
             ->assertSee('<tr class="danger">', false);
+    }
+
+    public function testSubscriberGraphIncludesBothTotalAndPppoeSessions(): void
+    {
+        $device = Device::factory()->create();
+        $device->subscriberCounts()->createMany([
+            ['session_type' => 'total', 'sessions' => 50],
+            ['session_type' => 'pppoe', 'sessions' => 41],
+        ]);
+        Rrd::partialMock()->shouldReceive('checkRrdExists')->andReturn(true);
+
+        $this->actingAs($this->admin())
+            ->get(route('graphs', ['device' => $device, 'type' => 'device_subscribers', 'showcommand' => 'yes']))
+            ->assertOk()
+            ->assertSee('subscribers-total.rrd:sessions:AVERAGE')
+            ->assertSee('subscribers-pppoe.rrd:sessions:AVERAGE');
     }
 
     public function testTabShowsRadiusServersAndVpdnGraphs(): void

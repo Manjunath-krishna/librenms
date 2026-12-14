@@ -30,12 +30,14 @@ namespace LibreNMS\OS;
 use App\Facades\PortCache;
 use App\Models\IsisAdjacency;
 use App\Models\Sensor;
+use App\Models\SubscriberCount;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
 use LibreNMS\DB\SyncsModels;
 use LibreNMS\Discovery\DiscoversSensors;
 use LibreNMS\Enum\SensorType;
+use LibreNMS\Exceptions\SnmpException;
 use LibreNMS\Interfaces\Discovery\IsIsDiscovery;
 use LibreNMS\Interfaces\Discovery\PoeDiscovery;
 use LibreNMS\Interfaces\Discovery\Sensors\WirelessCellDiscovery;
@@ -83,6 +85,34 @@ class Iosxe extends Ciscowlc implements
         'l2IntermediateSystem' => 'L2',
         'l1L2IntermediateSystem' => 'L1L2',
     ];
+
+    /**
+     * @return Collection<int, SubscriberCount>|null
+     */
+    public function discoverSubscribers(): ?Collection
+    {
+        $counts = parent::discoverSubscribers();
+        if ($counts === null) {
+            return null;
+        }
+
+        $deviceTypes = $counts->whereNull('port_id')->pluck('session_type');
+        if (! $deviceTypes->contains('total') || $deviceTypes->contains('pppoe')) {
+            return $counts;
+        }
+
+        try {
+            $sessions = SnmpQuery::get('CISCO-PPPOE-MIB::cPppoeSystemCurrSessions.0')->throwIfConnectionError()->value();
+        } catch (SnmpException) {
+            return null;
+        }
+
+        if (ctype_digit($sessions)) {
+            $counts->push(new SubscriberCount(['session_type' => 'pppoe', 'sessions' => (int) $sessions]));
+        }
+
+        return $counts;
+    }
 
     public function discoverIsIs(): Collection
     {

@@ -6,11 +6,7 @@ if (! isset($device['device_id'], $device['hostname'])) {
     return;
 }
 
-// session types of the device, the total only when the device does not report session types
 $types = SubscriberCount::where('device_id', $device['device_id'])->whereNull('port_id')->pluck('session_type');
-if ($types->count() > 1) {
-    $types = $types->reject(fn ($type) => $type === 'total');
-}
 
 $rrd_list = [];
 foreach (array_intersect(array_keys(SubscriberCount::SESSION_TYPES), $types->all()) as $type) {

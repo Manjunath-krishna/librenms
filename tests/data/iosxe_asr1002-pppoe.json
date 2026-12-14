@@ -1,0 +1,19 @@
+{
+    "subscribers": {
+        "discovery": {
+            "subscriber_counts": [
+                {
+                    "ifIndex": null,
+                    "session_type": "pppoe",
+                    "sessions": 41
+                },
+                {
+                    "ifIndex": null,
+                    "session_type": "total",
+                    "sessions": 41
+                }
+            ]
+        },
+        "poller": "matches discovery"
+    }
+}
